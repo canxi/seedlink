@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 # MD5 chunk size: 8MB - good balance for memory and progress
 MD5_CHUNK_SIZE = 8 * 1024 * 1024
 
+# Quick fingerprint: size + first/last 1MB, avoids reading whole video files
+QUICK_HASH_SAMPLE_SIZE = 1024 * 1024
+
 
 def get_video_duration(file_path: str) -> Optional[float]:
     """使用 ffprobe 获取视频时长（秒）"""
@@ -437,4 +440,27 @@ def calculate_md5(file_path: str, chunk_size: int = MD5_CHUNK_SIZE) -> Optional[
         return md5_hash.hexdigest()
     except (IOError, OSError) as e:
         logger.warning(f"计算 MD5 失败 {file_path}: {e}")
+        return None
+
+
+def calculate_quick_hash(file_path: str, file_size: int, sample_size: int = QUICK_HASH_SAMPLE_SIZE) -> Optional[str]:
+    """计算文件大小与首尾采样的快速指纹，只读取少量字节。"""
+    if not os.path.exists(file_path):
+        return None
+
+    try:
+        with open(file_path, 'rb') as f:
+            head = f.read(sample_size)
+            tail = b''
+            if file_size > sample_size * 2:
+                f.seek(-sample_size, os.SEEK_END)
+                tail = f.read(sample_size)
+
+        md5_hash = hashlib.md5()
+        md5_hash.update(str(file_size).encode('ascii'))
+        md5_hash.update(head)
+        md5_hash.update(tail)
+        return md5_hash.hexdigest()
+    except (IOError, OSError) as e:
+        logger.warning(f"计算快速指纹失败 {file_path}: {e}")
         return None

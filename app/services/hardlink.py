@@ -9,7 +9,6 @@ import threading
 from pathlib import Path
 from typing import Optional, Tuple, List
 from app.models import db, HardLink
-from app.utils.video import get_video_duration, get_video_info
 from app.config import config
 from app.services.nfo import NfoService
 
@@ -23,7 +22,7 @@ class HardLinkService:
     _rename_lock = threading.Lock()
 
     @staticmethod
-    def create_hardlink(source_path: str, target_path: str, duration: float = 0, file_size: int = 0, md5: str = None, smart_rename: bool = False) -> Tuple[bool, str]:
+    def create_hardlink(source_path: str, target_path: str, duration: float = 0, file_size: int = 0, md5: str = None, smart_rename: bool = False, quick_hash: str = None, video_info: dict = None) -> Tuple[bool, str]:
         if smart_rename:
             HardLinkService._rename_lock.acquire()
         try:
@@ -88,6 +87,7 @@ class HardLinkService:
                 file_size=file_size or src.stat().st_size,
                 duration=duration,
                 md5=md5,
+                quick_hash=quick_hash,
                 is_active=True
             )
             db.session.add(link_record)
@@ -96,7 +96,7 @@ class HardLinkService:
             # 生成 NFO 元数据文件
             if config.generate_nfo:
                 try:
-                    nfo_ok, nfo_msg = NfoService.generate_nfo(target_path, display_title=display_title)
+                    nfo_ok, nfo_msg = NfoService.generate_nfo(target_path, display_title=display_title, info=video_info)
                     if not nfo_ok:
                         logger.warning(f"NFO 生成失败: {nfo_msg}")
                 except Exception as nfo_err:

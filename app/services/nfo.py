@@ -115,12 +115,14 @@ class NfoService:
         return result
 
     @staticmethod
-    def generate_nfo(video_path: str, display_title: Optional[str] = None) -> Tuple[bool, str]:
+    def generate_nfo(video_path: str, display_title: Optional[str] = None, info: Optional[dict] = None) -> Tuple[bool, str]:
         """
         为视频文件生成 .nfo 元数据文件
 
         Args:
             video_path: 视频文件路径
+            display_title: 精简后的标题
+            info: 已获取的视频信息，传入时不再重复调用 ffprobe
 
         Returns:
             Tuple[bool, str]: (是否成功, 消息)
@@ -128,8 +130,9 @@ class NfoService:
         if not os.path.exists(video_path):
             return False, f"视频文件不存在: {video_path}"
 
-        # 获取视频信息
-        info = get_video_info(video_path)
+        # 获取视频信息；调用方已探测时直接复用，避免同一文件跑两次 ffprobe
+        if info is None:
+            info = get_video_info(video_path)
         if info['duration'] == 0 and info['video'] is None:
             logger.warning(f"无法获取视频信息，跳过 NFO 生成: {video_path}")
             return False, "无法获取视频信息"

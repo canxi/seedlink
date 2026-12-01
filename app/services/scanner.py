@@ -8,7 +8,7 @@ import time
 import threading
 from typing import List, Tuple
 from app.config import config
-from app.utils.video import get_video_duration, get_video_info, simplify_video_filename
+from app.utils.video import get_video_info, simplify_video_filename
 from app.services.hardlink import HardLinkService
 from app.services.duplicate_filter import DuplicateFilterService
 
@@ -121,11 +121,12 @@ class ScannerService:
                         skipped.append(f'已存在硬链接: {source_path}')
                         continue
 
-                    duration = get_video_duration(source_path)
-                    if duration is None:
+                    video_info = get_video_info(source_path)
+                    if video_info['video'] is None and video_info['duration'] == 0:
                         logger.warning(f'跳过(无法获取时长): {source_path}')
                         errors.append(f'无法获取时长: {source_path}')
                         continue
+                    duration = video_info['duration']
 
                     if duration < self.min_duration:
                         logger.info(f'跳过(时长不足 {duration}s < {self.min_duration}s): {source_path}')
@@ -134,11 +135,11 @@ class ScannerService:
 
                     file_size = os.path.getsize(source_path)
 
-                    is_duplicate, duplicate_path, file_md5 = DuplicateFilterService.check_duplicate_by_md5(
+                    is_duplicate, duplicate_path, file_md5, quick_hash = DuplicateFilterService.check_duplicate_by_md5(
                         source_path, file_size
                     )
-                    # MD5 全文件读取后休眠，缓解磁盘 I/O 压力（可配置 SCAN_DELAY）
-                    if self.scan_delay > 0:
+                    # 仅在做过全文件 MD5 后休眠，避免每个文件都空等（可配置 SCAN_DELAY）
+                    if file_md5 and self.scan_delay > 0:
                         time.sleep(self.scan_delay)
 
                     if is_duplicate:
@@ -154,6 +155,8 @@ class ScannerService:
                         duration=duration,
                         file_size=file_size,
                         md5=file_md5,
+                        quick_hash=quick_hash,
+                        video_info=video_info,
                         smart_rename=self.smart_rename
                     )
 

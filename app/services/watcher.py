@@ -54,11 +54,12 @@ class VideoFileHandler(FileSystemEventHandler):
                     logger.debug(f"文件已有硬链接记录: {file_path}")
                     return
 
-                from app.utils.video import get_video_duration
-                duration = get_video_duration(file_path)
-                if duration is None:
+                from app.utils.video import get_video_info
+                video_info = get_video_info(file_path)
+                if video_info['video'] is None and video_info['duration'] == 0:
                     logger.warning(f"无法获取视频时长: {file_path}")
                     return
+                duration = video_info['duration']
 
                 if duration < self.scanner.min_duration:
                     logger.info(f"视频时长 {duration}s 小于阈值 {self.scanner.min_duration}s: {file_path}")
@@ -72,6 +73,7 @@ class VideoFileHandler(FileSystemEventHandler):
                     target_path=target_path,
                     duration=duration,
                     file_size=file_size,
+                    video_info=video_info,
                     smart_rename=self.scanner.smart_rename
                 )
 

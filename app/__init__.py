@@ -1,6 +1,7 @@
 import os
 import logging
 from flask import Flask
+from sqlalchemy import inspect, text
 from app.models import db
 from app.config import config
 
@@ -65,6 +66,12 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        # 兼容已有数据库：quick_hash 是后加的字段，旧库需要补列与索引
+        columns = {column['name'] for column in inspect(db.engine).get_columns('hard_links')}
+        if 'quick_hash' not in columns:
+            with db.engine.begin() as conn:
+                conn.execute(text('ALTER TABLE hard_links ADD COLUMN quick_hash VARCHAR(32)'))
+                conn.execute(text('CREATE INDEX IF NOT EXISTS ix_hard_links_quick_hash ON hard_links (quick_hash)'))
 
     from app.routes import bp
     app.register_blueprint(bp)
