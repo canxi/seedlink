@@ -83,7 +83,7 @@ function loadLogs() {
                     colorClass = 'text-secondary';
                 }
 
-                html += `<span class="${colorClass}">[${log.timestamp}] [${log.level}] [${log.logger}] ${log.message}</span>\n`;
+                html += `<span class="${colorClass}">[${escapeHtml(log.timestamp)}] [${escapeHtml(log.level)}] [${escapeHtml(log.logger)}] ${escapeHtml(log.message)}</span>\n`;
             });
             logContent.innerHTML = html;
 

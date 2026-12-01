@@ -7,6 +7,7 @@ from watchdog.events import FileSystemEventHandler, FileSystemEvent
 from app.config import config
 from app.services.hardlink import HardLinkService
 from app.services.scanner import ScannerService
+from app.services.duplicate_filter import DuplicateFilterService
 
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,14 @@ class VideoFileHandler(FileSystemEventHandler):
                     return
 
                 file_size = os.path.getsize(file_path)
+
+                is_duplicate, duplicate_path, file_md5, quick_hash = DuplicateFilterService.check_duplicate_by_md5(
+                    file_path, file_size
+                )
+                if is_duplicate:
+                    logger.info(f'跳过(重复文件): {file_path} 与 {duplicate_path}')
+                    return
+
                 target_path = self.scanner.get_target_path(file_path)
 
                 success, message = HardLinkService.create_hardlink(
@@ -73,6 +82,8 @@ class VideoFileHandler(FileSystemEventHandler):
                     target_path=target_path,
                     duration=duration,
                     file_size=file_size,
+                    md5=file_md5,
+                    quick_hash=quick_hash,
                     video_info=video_info,
                     smart_rename=self.scanner.smart_rename
                 )
