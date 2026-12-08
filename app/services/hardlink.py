@@ -217,6 +217,7 @@ class HardLinkService:
         - 将这些记录标记为 is_active=False
         这是 watcher.on_deleted() 反应式清理的补充安全网,用于处理
         应用离线、watchdog 漏检或外部删除等情况。
+        清理完成后会同步回收目标目录中源目录已不存在的空目录。
         Returns:
             (checked, cleaned, errors): 检查总数,清理总数,错误信息列表
         """
@@ -243,4 +244,53 @@ class HardLinkService:
 
         db.session.commit()
         logger.info(f"源文件清理扫描完成: 检查 {checked} 条,清理 {cleaned} 条,错误 {len(errors)} 条")
+
+        # 源文件清理后同步回收目标目录中的空镜像目录
+        removed, dir_errors = HardLinkService.cleanup_empty_target_dirs()
+        if removed:
+            logger.info(f"空目标目录回收完成: 删除 {removed} 个")
+        errors.extend(dir_errors)
+
         return checked, cleaned, errors
+
+    @staticmethod
+    def cleanup_empty_target_dirs() -> Tuple[int, List[str]]:
+        """
+        回收目标目录中已无对应源目录的空目录（自底向上，镜像结构对齐源目录）。
+
+        仅删除同时满足以下条件的目录，避免误删媒体库内容：
+        - 位于配置的目标目录内（不含目标目录本身）
+        - 目录已完全为空（使用 os.rmdir，非空目录删除失败自动保留）
+        - 对应的源目录已不存在
+
+        Returns:
+            (removed, errors): 回收目录数, 错误信息列表
+        """
+        removed = 0
+        errors: List[str] = []
+        target_root = os.path.abspath(config.target_folder)
+        source_root = os.path.abspath(config.source_folder)
+
+        if not os.path.isdir(target_root):
+            return removed, errors
+        # 源与目标跨卷时无法建立硬链接，也不做镜像回收，避免 relpath 跨盘异常
+        if os.path.splitdrive(target_root)[0].lower() != os.path.splitdrive(source_root)[0].lower():
+            logger.warning("源目录与目标目录不在同一磁盘卷，跳过空目标目录回收")
+            return removed, errors
+
+        # topdown=False 先遍历子目录，父目录清空后可在同一轮继续回收
+        for root, _, _ in os.walk(target_root, topdown=False):
+            root_abs = os.path.abspath(root)
+            if os.path.normcase(root_abs) == os.path.normcase(target_root):
+                continue  # 目标根目录本身不回收
+            source_mirror = os.path.join(source_root, os.path.relpath(root_abs, target_root))
+            if os.path.exists(source_mirror):
+                continue
+            try:
+                os.rmdir(root_abs)
+                removed += 1
+                logger.info(f"回收空目标目录: {root_abs}")
+            except OSError:
+                pass  # 目录非空（可能含用户自留文件）或已被并发删除，保留
+
+        return removed, errors

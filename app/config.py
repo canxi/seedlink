@@ -31,6 +31,13 @@ class Config:
             return '/app/config/.env'
         return os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env.local')
 
+    def _default_data_dir(self) -> str:
+        # Docker 环境: /app/data (compose 挂载 ./data:/app/data)
+        # 本地开发: 项目根目录的 data 子目录 (绝对路径,避免依赖工作目录)
+        if os.path.exists('/.dockerenv'):
+            return '/app/data'
+        return os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data')
+
     def _write_env_file(self):
         """直接写入 .env 文件，不触发 reload"""
         env_path = self._env_file_path()
@@ -67,6 +74,8 @@ class Config:
         except (TypeError, ValueError):
             logger.warning('RENAME_MAX_LENGTH 无效，使用默认值 60')
             rename_max_length = 60
+        # DATA_DIR 仅从环境变量读取，不写入 .env 文件（绝对路径随部署环境变化，写入会破坏配置可迁移性）
+        data_dir = os.environ.get('DATA_DIR') or self._default_data_dir()
         self._config = {
             'app': {
                 'source_folder': os.environ.get('SOURCE_FOLDER', '/downloads'),
@@ -79,10 +88,12 @@ class Config:
                 'generate_nfo': os.environ.get('GENERATE_NFO', 'true').lower() == 'true',
                 'smart_rename': os.environ.get('SMART_RENAME', 'false').lower() == 'true',
                 'rename_max_length': rename_max_length,
-                'debug': os.environ.get('DEBUG', 'false').lower() == 'true'
+                'debug': os.environ.get('DEBUG', 'false').lower() == 'true',
+                'data_dir': data_dir
             },
             'database': {
-                'uri': os.environ.get('DATABASE_URI', 'sqlite:////app/data/hardlinks.db')
+                # 未显式配置 DATABASE_URI 时基于数据目录推导；Docker 下与旧默认值 sqlite:////app/data/hardlinks.db 一致
+                'uri': os.environ.get('DATABASE_URI') or f"sqlite:///{data_dir.replace(os.sep, '/')}/hardlinks.db"
             }
         }
 
@@ -191,8 +202,12 @@ class Config:
         return self.get('app.debug', False)
 
     @property
+    def data_dir(self) -> str:
+        return self.get('app.data_dir', self._default_data_dir())
+
+    @property
     def database_uri(self) -> str:
-        return self.get('database.uri', 'sqlite:////app/data/hardlinks.db')
+        return self.get('database.uri', f"sqlite:///{self.data_dir.replace(os.sep, '/')}/hardlinks.db")
 
 
 config = Config()

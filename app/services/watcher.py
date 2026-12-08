@@ -5,9 +5,10 @@ import threading
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler, FileSystemEvent
 from app.config import config
+from app.services.duplicate_filter import DuplicateFilterService
 from app.services.hardlink import HardLinkService
 from app.services.scanner import ScannerService
-from app.services.duplicate_filter import DuplicateFilterService
+from app.utils.fs import is_subpath
 
 
 logger = logging.getLogger(__name__)
@@ -25,14 +26,19 @@ class VideoFileHandler(FileSystemEventHandler):
         ext = os.path.splitext(path)[1].lower()
         return ext in self.scanner.video_extensions
 
+    def has_video_extension(self, path: str) -> bool:
+        """删除事件中文件已不存在，仅按扩展名判断"""
+        ext = os.path.splitext(path)[1].lower()
+        return ext in self.scanner.video_extensions
+
     def _is_dir_in_source(self, path: str) -> bool:
         try:
             source = os.path.abspath(self.scanner.source_folder)
             target = os.path.abspath(self.scanner.target_folder)
             path = os.path.abspath(path)
-            if path.startswith(target):
+            if is_subpath(path, target):
                 return False
-            return path.startswith(source)
+            return is_subpath(path, source)
         except:
             return False
 
@@ -99,6 +105,20 @@ class VideoFileHandler(FileSystemEventHandler):
             with self._lock:
                 self._processing.discard(file_path)
 
+    def _process_deleted_dir(self, dir_path: str):
+        """目录删除后的联动清理：复用 cleanup_deleted_sources 处理全部缺失源记录并回收空目录"""
+        try:
+            from app import create_app
+            app = create_app()
+            with app.app_context():
+                checked, cleaned, errors = HardLinkService.cleanup_deleted_sources()
+                logger.info(
+                    f"源目录删除联动清理完成 ({dir_path}): "
+                    f"检查 {checked}, 清理 {cleaned}, 错误 {len(errors)}"
+                )
+        except Exception as e:
+            logger.error(f"源目录删除联动清理失败 {dir_path}: {e}")
+
     def on_created(self, event: FileSystemEvent):
         if event.is_directory:
             return
@@ -116,11 +136,20 @@ class VideoFileHandler(FileSystemEventHandler):
         ).start()
 
     def on_deleted(self, event: FileSystemEvent):
+        # 目录删除：联动清理目录下全部硬链接记录，并回收空目标目录
         if event.is_directory:
+            if self._is_dir_in_source(event.src_path):
+                logger.info(f"检测到源目录删除，联动清理: {event.src_path}")
+                threading.Thread(
+                    target=self._process_deleted_dir,
+                    args=(event.src_path,),
+                    daemon=True
+                ).start()
             return
         if not self._is_dir_in_source(event.src_path):
             return
-        if not self.is_video_file(event.src_path):
+        # 文件已被删除，不能用带存在性检查的 is_video_file 判断
+        if not self.has_video_extension(event.src_path):
             return
 
         logger.info(f"检测到文件删除: {event.src_path}")

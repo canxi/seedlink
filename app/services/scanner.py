@@ -11,6 +11,7 @@ from app.config import config
 from app.utils.video import get_video_info, simplify_video_filename
 from app.services.hardlink import HardLinkService
 from app.services.duplicate_filter import DuplicateFilterService
+from app.utils.fs import is_subpath
 
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,8 @@ class ScannerService:
 
         for root, _, files in os.walk(folder):
             root_abs = os.path.abspath(root)
-            if root_abs.startswith(target_abs):
+            # 按目录分隔符精确判断，避免 /media2 被 /media 前缀误判跳过
+            if is_subpath(root_abs, target_abs):
                 continue
             for filename in files:
                 if self.is_video_file(filename):

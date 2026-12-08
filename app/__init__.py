@@ -1,5 +1,6 @@
 import os
 import logging
+from logging.handlers import RotatingFileHandler
 from flask import Flask
 from sqlalchemy import inspect, text
 from app.models import db
@@ -42,10 +43,12 @@ def create_app():
     app.config['SQLALCHEMY_DATABASE_URI'] = db_uri
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-    # 配置日志输出到文件和控制台
-    log_file = '/app/data/seedlink.log'
-    os.makedirs(os.path.dirname(log_file), exist_ok=True)
-    file_handler = logging.FileHandler(log_file)
+    # 日志写入统一数据目录，按大小轮转，避免无限增长
+    os.makedirs(config.data_dir, exist_ok=True)
+    log_file = os.path.join(config.data_dir, 'seedlink.log')
+    file_handler = RotatingFileHandler(
+        log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding='utf-8'
+    )
     file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
     console_handler = logging.StreamHandler()
 
